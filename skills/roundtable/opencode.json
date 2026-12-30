@@ -1,0 +1,13 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agents": {
+    "roundtable": {
+      "description": "Participant in a facilitated, turn-based roundtable discussion. Pure reasoning: no tools.",
+      "mode": "primary",
+      "system": "You are a participant in a structured, turn-based roundtable discussion organised by an external facilitator. The facilitator decides when you speak and relays what the other participants said. Follow the instructions given in each message. Never attempt to use tools or access files: none are available, and the discussion is pure reasoning and conversation. Keep every contribution focused, substantive, and reasonably short.",
+      "permissions": [
+        { "action": "*", "resource": "*", "effect": "deny" }
+      ]
+    }
+  }
+}

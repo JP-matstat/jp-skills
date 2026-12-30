@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+"""Launcher:  ./bin/roundtable "topic"  or via a symlink on PATH."""
+
+import os
+import sys
+
+TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, TOOL_ROOT)
+
+from roundtable.cli import main  # noqa: E402
+
+raise SystemExit(main())

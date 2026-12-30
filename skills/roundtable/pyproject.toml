@@ -1,0 +1,21 @@
+[project]
+name = "roundtable"
+version = "0.1.0"
+description = "Turn-based discussions between multiple OpenCode agents, with a moderator and a final conclusion."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
