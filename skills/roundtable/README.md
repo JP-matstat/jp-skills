@@ -85,6 +85,7 @@ piping it) skips the wizard entirely.
 | `--out PATH` | `./roundtable-<timestamp>-<slug>.md` | Transcript path. |
 | `--no-transcript` | off | Do not write a transcript file. |
 | `--quiet` | off | No live turn-by-turn output (still prints the conclusion). |
+| `--json` | off | Suppress console output and print one JSON summary object to stdout. |
 | `--no-color` | off | Disable ANSI colours (`NO_COLOR` is also respected). |
 | `--list-models` | — | Print models available to this OpenCode project and exit. |
 
@@ -129,6 +130,16 @@ topic ──► persona design (one-shot)
 Cost scales roughly with `agents × rounds`: each turn re-sends that agent's own session history
 plus the new increment. With a small, fast model like the default, a 4-agent / 3-round discussion
 costs a fraction of a cent.
+
+## JSON output
+
+`--json` suppresses the live console output and prints one JSON object to
+stdout, for agents and scripts. It carries the topic, `conclusion`,
+`raw_conclusion`, `key_points`, `open_questions`, `participants`,
+`moderator_notes`, `rounds_held`, `stopped_because`, `model`,
+`moderator_model`, `started_at`, `cost_usd` (with counted/total session
+counts), `sessions`, `transcript` and `error`. Failures still exit non-zero and
+emit the JSON object with the error included.
 
 ## Cost
 

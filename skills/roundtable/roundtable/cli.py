@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -12,7 +13,13 @@ from . import __version__
 from .errors import RoundtableError
 from .opencode_api import ModelRef, OpencodeAPI
 from .orchestrator import Discussion
-from .render import ConsoleListener, default_transcript_path, format_cost, transcript_markdown
+from .render import (
+    ConsoleListener,
+    default_transcript_path,
+    format_cost,
+    summary_payload,
+    transcript_markdown,
+)
 
 DEFAULT_MODEL = os.environ.get("ROUNDTABLE_MODEL", "opencode-go/deepseek-v4.1-flash")
 TOOL_ROOT = Path(__file__).resolve().parent.parent
@@ -88,6 +95,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="disable ANSI colours",
     )
     parser.add_argument(
+        "--json",
+        action="store_true",
+        help="suppress console output and print one JSON summary object to stdout",
+    )
+    parser.add_argument(
         "--list-models",
         action="store_true",
         help="list models available at the roundtable location and exit",
@@ -141,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     except RoundtableError as exc:
         parser.error(str(exc))
 
-    listener = ConsoleListener(color=not args.no_color, quiet=args.quiet)
+    listener = ConsoleListener(color=not args.no_color, quiet=args.quiet or args.json)
     discussion = Discussion(
         api,
         topic=topic,
@@ -161,16 +173,19 @@ def main(argv: list[str] | None = None) -> int:
         exit_code = 0
     except RoundtableError as exc:
         error = str(exc)
-        listener.error(error)
+        if not args.json:
+            listener.error(error)
         result = discussion.build_result(conclusion="", stopped_because="failed")
         exit_code = 1
     except KeyboardInterrupt:
         error = "interrupted by the user"
-        listener.error(error)
+        if not args.json:
+            listener.error(error)
         result = discussion.build_result(conclusion="", stopped_because="interrupted")
         exit_code = 130
 
     transcript_path: Path | None = None
+    transcript_error: str | None = None
     if not args.no_transcript:
         transcript_path = (
             Path(args.out).expanduser()
@@ -183,8 +198,17 @@ def main(argv: list[str] | None = None) -> int:
                 transcript_markdown(result, error=error), encoding="utf-8"
             )
         except OSError as exc:
-            listener.error(f"could not write the transcript: {exc}")
+            transcript_error = f"could not write the transcript: {exc}"
+            if not args.json:
+                listener.error(transcript_error)
             transcript_path = None
+
+    if args.json:
+        payload = summary_payload(result, transcript_path=transcript_path, error=error)
+        if transcript_error:
+            payload["transcript_error"] = transcript_error
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return exit_code
 
     if result.conclusion:
         listener.conclusion(result.conclusion)

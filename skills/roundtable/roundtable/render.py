@@ -10,7 +10,7 @@ import textwrap
 import unicodedata
 from datetime import datetime
 from pathlib import Path
-from typing import TextIO
+from typing import Any, TextIO
 
 from .orchestrator import DiscussionResult, Entry, Persona, Verdict
 
@@ -162,6 +162,107 @@ def format_cost(usd: float) -> str:
     if usd < 0.01:
         return f"${usd:.6f}"
     return f"${usd:.4f}"
+
+
+_SECTION_HEADER = re.compile(
+    r"^\s*(?:\*\*)?\s*(conclusion|key points|open questions)\s*:?\s*(?:\*\*)?\s*:?\s*(.*)$",
+    re.IGNORECASE,
+)
+_SECTION_KEYS = {
+    "conclusion": "conclusion",
+    "key points": "key_points",
+    "open questions": "open_questions",
+}
+_BULLET = re.compile(r"^\s*[-*•]\s+(.*)$")
+
+
+def split_conclusion(text: str) -> tuple[str, list[str], list[str]]:
+    """Split the moderator's markdown answer into conclusion, key points and open questions."""
+    raw = text.strip()
+    if not raw:
+        return "", [], []
+
+    parts: dict[str, list[str]] = {"conclusion": [], "key_points": [], "open_questions": []}
+    bullets: dict[str, list[str]] = {"key_points": [], "open_questions": []}
+    current: str | None = None
+    matched_header = False
+
+    for line in raw.splitlines():
+        header = _SECTION_HEADER.match(line)
+        if header:
+            matched_header = True
+            current = _SECTION_KEYS[header.group(1).lower()]
+            remainder = header.group(2).strip()
+            if remainder:
+                if current == "conclusion":
+                    parts[current].append(remainder)
+                else:
+                    bullets[current].append(remainder)
+            continue
+        stripped = line.strip()
+        if current is None or not stripped:
+            continue
+        bullet = _BULLET.match(line)
+        if current == "conclusion":
+            if bullet:
+                parts[current].append(bullet.group(1).strip())
+            else:
+                parts[current].append(stripped)
+        elif bullet:
+            bullets[current].append(bullet.group(1).strip())
+        elif bullets[current]:
+            bullets[current][-1] += " " + stripped
+        else:
+            bullets[current].append(stripped)
+
+    if not matched_header:
+        return raw, [], []
+    return (
+        " ".join(parts["conclusion"]).strip(),
+        [item for item in bullets["key_points"] if item],
+        [item for item in bullets["open_questions"] if item],
+    )
+
+
+def summary_payload(
+    result: DiscussionResult,
+    *,
+    transcript_path: Path | None,
+    error: str | None = None,
+) -> dict[str, Any]:
+    """Machine-readable summary of a run, for `--json` and agent consumers."""
+    conclusion, key_points, open_questions = split_conclusion(result.conclusion)
+    return {
+        "topic": result.topic,
+        "conclusion": conclusion,
+        "raw_conclusion": result.conclusion.strip(),
+        "key_points": key_points,
+        "open_questions": open_questions,
+        "participants": [
+            {"name": persona.name, "role": persona.role, "stance": persona.stance}
+            for persona in result.personas
+        ],
+        "moderator_notes": [
+            {
+                "round": index,
+                "status": verdict.status,
+                "reason": verdict.reason,
+            }
+            for index, verdict in enumerate(result.verdicts, start=1)
+        ],
+        "rounds_held": result.rounds_held,
+        "max_rounds": result.max_rounds,
+        "stopped_because": result.stopped_because,
+        "model": result.model,
+        "moderator_model": result.moderator_model,
+        "started_at": result.started_at.isoformat(),
+        "cost_usd": result.usage.cost_usd,
+        "cost_sessions_counted": result.usage.sessions_counted,
+        "cost_sessions_total": result.usage.sessions_total,
+        "sessions": dict(result.sessions),
+        "transcript": str(transcript_path) if transcript_path is not None else None,
+        "error": error,
+    }
 
 
 def transcript_markdown(result: DiscussionResult, *, error: str | None = None) -> str:

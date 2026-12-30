@@ -13,6 +13,8 @@ from roundtable.render import (
     default_transcript_path,
     format_cost,
     slugify,
+    split_conclusion,
+    summary_payload,
     transcript_markdown,
 )
 
@@ -113,3 +115,44 @@ def test_transcript_markdown_records_errors() -> None:
     assert "## Error" in text
     assert "> boom" in text
     assert "_No conclusion was produced._" in text
+
+
+def test_split_conclusion_parses_moderator_sections() -> None:
+    conclusion, points, questions = split_conclusion(
+        "**Conclusion:** Keep the limit.\n\n"
+        "**Key points:**\n- First point.\n- Second point\n  continues here.\n\n"
+        "**Open questions:**\n- Does it scale?\n"
+    )
+    assert conclusion == "Keep the limit."
+    assert points == ["First point.", "Second point continues here."]
+    assert questions == ["Does it scale?"]
+
+
+def test_split_conclusion_falls_back_to_raw_text() -> None:
+    conclusion, points, questions = split_conclusion("Plain answer without headers.")
+    assert conclusion == "Plain answer without headers."
+    assert points == []
+    assert questions == []
+
+
+def test_summary_payload_is_machine_readable() -> None:
+    result = sample_result(
+        conclusion=(
+            "**Conclusion:** Yes.\n"
+            "**Key points:**\n- One.\n- Two.\n"
+            "**Open questions:**\n- Which?"
+        )
+    )
+    payload = summary_payload(result, transcript_path=Path("/tmp/t.md"))
+    assert payload["conclusion"] == "Yes."
+    assert payload["key_points"] == ["One.", "Two."]
+    assert payload["open_questions"] == ["Which?"]
+    assert payload["sessions"] == {"Olof": "ses_1", "Leif": "ses_2"}
+    assert payload["transcript"] == "/tmp/t.md"
+    assert payload["cost_usd"] == pytest.approx(0.002345)
+    assert payload["moderator_notes"][1] == {
+        "round": 2,
+        "status": "concluded",
+        "reason": "agreement",
+    }
+    assert payload["error"] is None

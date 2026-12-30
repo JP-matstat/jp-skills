@@ -23,6 +23,11 @@ MIN_AGENTS = 2
 MAX_AGENTS = len(PARTICIPANT_NAMES)
 LOCATION_BOOT_TIMEOUT = 6.0
 LOCATION_BOOT_POLL = 0.3
+_NEGATION_BEFORE = re.compile(
+    r"\b(?:not|no|never|without|cannot|can't|isn't|aren't|hasn't|haven't|won't|doesn't|don't)\b"
+    r"[\w\s'’\-]{0,24}$",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -236,10 +241,13 @@ class Discussion:
             self._open_sessions()
             for round_no in range(1, self.max_rounds + 1):
                 self.rounds_held = round_no
+                last_verdict = self.verdicts[-1] if self.verdicts else None
                 for persona in self._speaking_order(round_no):
                     increment = self.entries[last_turn[persona.name] :]
                     opening = persona.name not in spoken
-                    message = self._compose_turn_message(persona, round_no, increment, opening)
+                    message = self._compose_turn_message(
+                        persona, round_no, increment, opening, last_verdict
+                    )
                     self.listener.speaking(round_no, persona)
                     try:
                         text = self.api.take_turn(
@@ -418,8 +426,11 @@ class Discussion:
         round_no: int,
         increment: list[Entry],
         opening: bool,
+        last_verdict: Verdict | None = None,
     ) -> str:
-        instruction = prompts.turn_instruction(round_no, increment, opening=opening)
+        instruction = prompts.turn_instruction(
+            round_no, increment, opening=opening, last_verdict=last_verdict
+        )
         if not opening:
             return instruction
         brief = prompts.participant_brief(persona, self.personas, self.topic)
@@ -451,9 +462,11 @@ class Discussion:
         lowered = raw.lower()
         first_line = next((line.strip() for line in raw.splitlines() if line.strip()), "")
         reason = one_line(first_line or "moderator response could not be parsed", 200)
-        for status in ("concluded", "stalled", "progressing"):
-            if status in lowered:
-                return Verdict(status, reason)
+        for match in re.finditer(r"\b(concluded|stalled|progressing)\b", lowered):
+            prefix = lowered[max(0, match.start() - 32) : match.start()]
+            if _NEGATION_BEFORE.search(prefix):
+                continue
+            return Verdict(match.group(1), reason)
         return Verdict("progressing", reason)
 
     def _synthesise(self, stopped_because: str) -> str:
@@ -462,7 +475,6 @@ class Discussion:
             "stalled": "the discussion stalled without reaching full consensus",
             "max_rounds": "the round limit was reached before full consensus",
         }.get(stopped_because, "the discussion ended")
-        last_reason = self.verdicts[-1].reason if self.verdicts else "no moderator assessment"
         self.listener.info("the moderator is writing the conclusion…")
         try:
             return self.api.generate(
@@ -470,7 +482,7 @@ class Discussion:
                     self.topic,
                     self.transcript_text(),
                     outcome,
-                    last_reason,
+                    self.verdicts,
                     self.rounds_held,
                 ),
                 self.moderator_model,

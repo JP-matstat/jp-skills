@@ -5,6 +5,7 @@ description: >
   on a question or decision brief, ending in a written conclusion and a
   markdown transcript. Use when the user asks for a roundtable discussion or
   invokes /roundtable.
+argument-hint: "[topic] [--agents N] [--max-rounds N]"
 ---
 
 # Roundtable
@@ -14,10 +15,20 @@ has a neutral moderator decide when the group has converged. Every participant
 is a real OpenCode session, so the discussion can be audited afterward in the
 OpenCode TUI.
 
-Run the tool from this skill's directory; do not reimplement its loop.
+Run `<this skill's directory>/bin/roundtable` from the user's working
+directory (the transcript lands there by default); do not reimplement its loop.
 
 ```bash
 <this skill's directory>/bin/roundtable "Should we split this service into its own repo?" --agents 4 --max-rounds 6
+```
+
+For an agent session, prefer `--json`: it suppresses the live turn-by-turn
+output (no terminal noise) and prints one JSON summary object with `conclusion`,
+`key_points`, `open_questions`, `participants`, `moderator_notes`, `sessions`,
+`rounds_held`, `stopped_because`, `cost_usd`, `transcript` and `error`.
+
+```bash
+<this skill's directory>/bin/roundtable --json "Should we split this service into its own repo?" --agents 4
 ```
 
 The topic can be a question, a statement, or a whole brief. Read it from stdin
@@ -39,6 +50,7 @@ cat decision-brief.md | <this skill's directory>/bin/roundtable - --agents 5
 | `--out PATH` | `./roundtable-<timestamp>-<slug>.md` | Transcript path |
 | `--no-transcript` | off | Do not write a transcript |
 | `--quiet` | off | No live turn-by-turn output |
+| `--json` | off | Suppress console output and print one JSON summary object to stdout |
 | `--list-models` | — | List available models and exit |
 
 ## Requirements and failure modes
@@ -55,10 +67,12 @@ agent. If the agent is missing, reload the OpenCode location with
 
 ## What to report back
 
-The tool prints each round live and ends with a conclusion, key points, open
-questions, total participant-session cost, and the transcript path. Report the
-conclusion to the user, mention the transcript path, and include the session
-ids if they asked for an audit trail. "No consensus" is a valid outcome.
+With `--json`, read the conclusion, key points and open questions from the JSON
+fields; without it, the tool prints each round live and ends with the same
+conclusion, cost and transcript path. Answer in the user's language: report the
+conclusion and the strongest key points, mention the transcript path, and
+include the session ids if they asked for an audit trail. "No consensus" is a
+valid outcome.
 
 Sessions stay in OpenCode as the audit trail; do not delete them unless asked.
 Generated `roundtable-*.md` transcripts may contain the user's topic and should

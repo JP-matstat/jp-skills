@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import io
+import json
+from datetime import datetime, timezone
 
 from roundtable import cli
+from roundtable.orchestrator import DiscussionResult, Persona, Usage, Verdict
 
 
 class TtyStdin(io.StringIO):
@@ -82,3 +85,58 @@ def test_topic_argument_needs_no_prompts(monkeypatch) -> None:
 
     args = cli.build_parser().parse_args(["given topic"])
     assert cli._resolve_run_options(args) == ("given topic", 3, 6)
+
+
+def test_json_flag_is_parsed() -> None:
+    args = cli.build_parser().parse_args(["--json", "given topic"])
+    assert args.json is True
+
+
+def test_json_mode_prints_only_json(monkeypatch, capsys, tmp_path) -> None:
+    class FakeAPI:
+        def __init__(self, binary: str = "opencode") -> None:
+            self.binary = binary
+
+    class FakeDiscussion:
+        def __init__(self, api, **kwargs) -> None:
+            self.kwargs = kwargs
+
+        def run(self) -> DiscussionResult:
+            persona = Persona("Olof", "engineer", "prefers simple systems.")
+            return DiscussionResult(
+                topic="Topic",
+                personas=[persona],
+                entries=[],
+                verdicts=[Verdict("concluded", "agreement")],
+                conclusion=(
+                    "**Conclusion:** Keep it.\n"
+                    "**Key points:**\n- One.\n"
+                    "**Open questions:**"
+                ),
+                sessions={"Olof": "ses_1"},
+                rounds_held=1,
+                max_rounds=2,
+                stopped_because="concluded",
+                model="test/model",
+                moderator_model="test/model",
+                location="/tmp/roundtable",
+                started_at=datetime(2026, 10, 18, 21, 0, tzinfo=timezone.utc),
+                usage=Usage(cost_usd=0.001, sessions_counted=1, sessions_total=1),
+            )
+
+    monkeypatch.setattr(cli, "OpencodeAPI", FakeAPI)
+    monkeypatch.setattr(cli, "Discussion", FakeDiscussion)
+    out = tmp_path / "transcript.md"
+
+    assert cli.main(["--json", "--out", str(out), "Topic"]) == 0
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    payload = json.loads(captured.out)
+    assert payload["conclusion"] == "Keep it."
+    assert payload["key_points"] == ["One."]
+    assert payload["open_questions"] == []
+    assert payload["sessions"] == {"Olof": "ses_1"}
+    assert payload["transcript"] == str(out)
+    assert payload["error"] is None
+    assert out.exists()

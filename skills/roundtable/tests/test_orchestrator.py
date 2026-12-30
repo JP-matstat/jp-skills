@@ -220,6 +220,30 @@ def test_unparseable_verdict_falls_back_to_prose() -> None:
     assert result.stopped_because == "stalled"
 
 
+def test_negated_concluded_prose_is_not_treated_as_concluded() -> None:
+    assert Discussion._verdict_from_prose("The group has not concluded yet.").status == (
+        "progressing"
+    )
+    api = FakeAPI(verdict_reply="My assessment: the group has not concluded yet.")
+    result = make_discussion(api, max_rounds=1).run()
+    assert result.verdicts[0].status == "progressing"
+    assert result.stopped_because == "max_rounds"
+
+
+def test_moderator_verdict_is_passed_to_next_round_and_synthesis() -> None:
+    api = FakeAPI(verdicts=["progressing", "concluded"])
+    result = make_discussion(api).run()
+
+    assert result.rounds_held == 2
+    for prompts in api.prompts.values():
+        assert len(prompts) == 2
+        assert "Moderator's note after round 1: progressing — progressing reason" in prompts[1]
+    assert "Moderator's note" not in api.prompts["ses_0"][0]
+    synthesis_prompt = next(p for p in api.generate_prompts if "Write the final deliverable" in p)
+    assert "Round 1 — progressing — progressing reason" in synthesis_prompt
+    assert "Round 2 — concluded — concluded reason" in synthesis_prompt
+
+
 def test_unknown_model_is_rejected_before_any_session() -> None:
     api = FakeAPI(models=[{"providerID": "other", "id": "different", "enabled": True}])
     with pytest.raises(RoundtableError, match="not available"):

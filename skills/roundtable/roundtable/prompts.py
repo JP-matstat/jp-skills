@@ -6,7 +6,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from .orchestrator import Entry, Persona
+    from .orchestrator import Entry, Persona, Verdict
 
 
 def persona_design(topic: str, count: int) -> str:
@@ -52,7 +52,13 @@ TURN_INSTRUCTIONS = (
 )
 
 
-def turn_instruction(round_no: int, increment: Iterable[Entry], *, opening: bool) -> str:
+def turn_instruction(
+    round_no: int,
+    increment: Iterable[Entry],
+    *,
+    opening: bool,
+    last_verdict: Verdict | None = None,
+) -> str:
     history = "\n\n".join(
         f"**{entry.persona.name}** ({entry.persona.role}): {entry.text}" for entry in increment
     )
@@ -66,7 +72,13 @@ def turn_instruction(round_no: int, increment: Iterable[Entry], *, opening: bool
         preamble = "Before you speak, here is what the table has said so far:"
     else:
         preamble = f"Round {round_no}. Since your last turn, this is what the others said:"
-    return f"{preamble}\n\n{history}\n\nYour turn. {TURN_INSTRUCTIONS}"
+    note = ""
+    if last_verdict is not None:
+        note = (
+            f"\n\nModerator's note after round {round_no - 1}: "
+            f"{last_verdict.status} — {last_verdict.reason}"
+        )
+    return f"{preamble}\n\n{history}{note}\n\nYour turn. {TURN_INSTRUCTIONS}"
 
 
 def moderator(topic: str, transcript: str, round_no: int, max_rounds: int) -> str:
@@ -90,7 +102,17 @@ Respond with ONLY a JSON object:
 - "stalled": the last rounds repeat the same points without moving; more rounds will not help."""
 
 
-def synthesis(topic: str, transcript: str, outcome: str, last_reason: str, rounds_held: int) -> str:
+def synthesis(
+    topic: str,
+    transcript: str,
+    outcome: str,
+    verdicts: Iterable[Verdict],
+    rounds_held: int,
+) -> str:
+    notes = "\n".join(
+        f"- Round {index} — {verdict.status} — {verdict.reason}"
+        for index, verdict in enumerate(verdicts, start=1)
+    ) or "(no moderator notes)"
     return f"""You are the neutral moderator. The roundtable below has finished after {rounds_held} round(s); {outcome}.
 
 TOPIC UNDER DISCUSSION:
@@ -101,7 +123,8 @@ TOPIC UNDER DISCUSSION:
 TRANSCRIPT:
 {transcript}
 
-Latest moderator assessment: {last_reason}
+MODERATOR NOTES:
+{notes}
 
 Write the final deliverable for the person who posed the topic, in markdown, structured exactly like this:
 
